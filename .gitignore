@@ -1,0 +1,8 @@
+node_modules/
+_staging-skills/
+handoff/OUT_*.md
+handoff/IN_*.md
+.env
+.env.local
+.DS_Store
+Thumbs.db

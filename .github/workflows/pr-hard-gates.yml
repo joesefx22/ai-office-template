@@ -1,0 +1,90 @@
+name: Office PR Hard Gates
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  code-quality-and-tests:
+    name: 1. Typecheck, Lint & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check if Node project exists
+        id: check_node
+        run: |
+          if [ -f "package.json" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js
+        if: steps.check_node.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        if: steps.check_node.outputs.exists == 'true'
+        run: npm ci
+
+      - name: Strict Typecheck
+        if: steps.check_node.outputs.exists == 'true'
+        run: npm run typecheck --if-present
+
+      - name: Lint
+        if: steps.check_node.outputs.exists == 'true'
+        run: npm run lint --if-present
+
+      - name: Unit & Integration Tests
+        if: steps.check_node.outputs.exists == 'true'
+        run: npm test --if-present
+
+  secrets-scan:
+    name: 2. Secret Leak Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  sast-security-scan:
+    name: 3. Static Security Scan (Semgrep)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Semgrep OWASP & Security rules
+        run: |
+          if [ -d "src" ] || [ -d "app" ]; then
+            semgrep scan --config p/owasp-top-ten --config p/security-audit --error --metrics=off
+          else
+            echo "No src/ or app/ directory yet; skipping SAST."
+          fi
+
+  anti-slop-design-gate:
+    name: 4. Anti-AI-Slop UI Detector (Impeccable)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run Impeccable Design Detector
+        run: |
+          if [ -d "src" ] || [ -d "app" ]; then
+            npx --yes impeccable detect --github
+          else
+            echo "No frontend code yet; skipping Impeccable detector."
+          fi

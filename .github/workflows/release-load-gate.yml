@@ -1,0 +1,43 @@
+name: Office Release Load Gate (k6 + Telegram)
+
+on:
+  workflow_dispatch:
+    inputs:
+      staging_url:
+        description: "Staging base URL (e.g., https://staging.example.com)"
+        required: true
+        type: string
+      peak_vus:
+        description: "Peak concurrent virtual users"
+        required: false
+        default: "100"
+        type: string
+
+jobs:
+  k6-load-test:
+    name: k6 Load & Spike Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup k6
+        uses: grafana/setup-k6-action@v1
+
+      - name: Run k6 Load Test
+        id: k6
+        env:
+          TARGET_URL: ${{ inputs.staging_url }}
+          PEAK_VUS: ${{ inputs.peak_vus }}
+        run: |
+          k6 run tests/load/k6-template.js --summary-export=k6-summary.json
+
+      - name: Notify CEO on Telegram (Optional)
+        if: always() && secrets.TELEGRAM_BOT_TOKEN != '' && secrets.TELEGRAM_CHAT_ID != ''
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          MSG="AI Office Load Gate ($GITHUB_REPOSITORY)%0AStatus: $JOB_STATUS%0ATarget: ${{ inputs.staging_url }}%0APeak VUs: ${{ inputs.peak_vus }}%0ARun: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          curl -s -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${CHAT_ID}&text=${MSG}" > /dev/null
